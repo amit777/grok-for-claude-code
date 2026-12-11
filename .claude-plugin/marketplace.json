@@ -1,0 +1,22 @@
+{
+  "name": "grok-for-claude-code",
+  "owner": {
+    "name": "amit777",
+    "url": "https://github.com/amit777"
+  },
+  "metadata": {
+    "description": "Use the Grok CLI (grok) from Claude Code: code reviews and adversarial reviews with no tools, delegation, and web and X research.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "grok",
+      "description": "Code reviews, adversarial reviews, delegation and web and X research with the Grok CLI (grok) from Claude Code.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Opensense"
+      },
+      "source": "./plugins/grok"
+    }
+  ]
+}

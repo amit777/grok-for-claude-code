@@ -1,0 +1,20 @@
+{
+  "name": "grok",
+  "version": "0.1.0",
+  "description": "Use the Grok CLI (grok) from Claude Code: code reviews and adversarial reviews with no tools, delegation with an enforced read-only mode, and research across the web and X.",
+  "author": {
+    "name": "Opensense",
+    "url": "https://github.com/Opensenseapp"
+  },
+  "homepage": "https://github.com/amit777/grok-for-claude-code",
+  "license": "MIT",
+  "keywords": [
+    "adversarial-review",
+    "code-review",
+    "delegation",
+    "grok",
+    "grok-build",
+    "research",
+    "xai"
+  ]
+}

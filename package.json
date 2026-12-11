@@ -1,0 +1,20 @@
+{
+  "name": "grok-for-claude-code",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code plugin for the Grok CLI (grok): code reviews, adversarial reviews, delegation and web and X research.",
+  "license": "MIT",
+  "author": "Opensense",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "lint:manifest": "node --test tests/manifest.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amit777/grok-for-claude-code.git"
+  }
+}
