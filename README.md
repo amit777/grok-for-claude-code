@@ -96,11 +96,13 @@ Every job runs with one of three levels of access, and the result's second line 
 - **`/grok:delegate` without `--read-only` lets grok run commands and change files without asking.** A headless run cannot ask, and refusing would leave grok unable to do the task. Use it in a repository you're prepared to have changed, and review what grok did afterwards.
 - **The sandbox protects your repository, not your secrets.** A read-only run can still read any file your account can, and on macOS it can still reach the network. Text grok reads (a web page, a file) could try to steer it.
 - **A repository under a temp directory is not protected** by the read-only sandbox, because grok's profile leaves `/tmp`, `/var/tmp` and the macOS temp folders writable. Such a run says so in a `note:` line.
-- **If grok cannot apply the sandbox** (an old Linux kernel, say), it warns and runs without it. The plugin passes that on: the result carries a warning that the run could have written files, and `/grok:setup` says whether this machine can enforce it.
+- **If grok cannot apply the sandbox**, it warns and runs without it, with every tool call approved. So a read-only job refuses to start where the plugin knows the sandbox cannot work (Linux before 5.13, or with Landlock switched off), and a read-only run that grok ran without it fails, with its output kept, as `grok's read-only sandbox was NOT enforced`. `/grok:setup` says whether this machine can enforce it.
+- **A resumed session keeps the sandbox it started with**, which grok will not change. So `--resume` checks the session against the job that started it: continuing a read-only session needs `--read-only`, and a session that could write cannot be continued read-only. `--resume last` is the latest finished task this plugin ran in the repository, never grok's own most recent session, which could be one you had open yourself.
+- **A sandbox you set in grok's own config** (`[sandbox] profile`, `GROK_SANDBOX`) still applies to jobs that can write.
 
 ## Long-running jobs
 
-Commands wait for their result by default. Every job runs under its own monitor process, so if the waiting command is stopped (a terminal tool's time limit, Ctrl-C, a closed terminal), the job keeps running: the command prints the job id with the commands to pick it up again and exits with code `4`. Only `/grok:cancel` or the job's `--timeout` (default 30 minutes) stops a job, and either one stops grok's whole process group: SIGTERM, then SIGKILL to anything still in it after a grace period of 5 seconds (`GROK_KILL_GRACE_MS` changes it). If that cannot be confirmed complete, the job says so: `/grok:status` shows it as `(processes may remain)`, and its result has a warning naming the process group.
+Commands wait for their result by default. Every job runs under its own monitor process, so if the waiting command is stopped (a terminal tool's time limit, Ctrl-C, a closed terminal), the job keeps running: the command prints the job id with the commands to pick it up again and exits with code `4`. Only `/grok:cancel` or the job's `--timeout` (default 30 minutes) stops a job, and either one stops grok's whole process group: SIGTERM, then SIGKILL to anything still in it after a grace period of 12 seconds, since grok asks for more than 10 to stop its background work (`GROK_KILL_GRACE_MS` changes it). If that cannot be confirmed complete, the job says so: `/grok:status` shows it as `(processes may remain)`, and its result has a warning naming the process group.
 
 To wait in short steps instead, start with `--background` and then wait for the id it prints. Inside Claude Code that is the call below; from a terminal, use the full command that the still-running and stopped-waiting messages print.
 
@@ -205,6 +207,7 @@ Found a bug, or have an idea? [Open an issue](https://github.com/amit777/grok-fo
 ## Limitations
 
 - **No image, video or audio command.** agy's `/agy:look` and `/agy:survey` are not here: the first relies on Gemini's video and audio input, the second on its larger context window. grok can read images and PDFs in a delegated task.
+- **An answer the model cut short still reads as succeeded.** grok's `stream-json` output ends a run that stopped at its output limit (`max_tokens`) or on a refusal with an ordinary `success` result, and carries no stop reason. A review that ends mid-sentence was cut short.
 - **Verified against grok 1.0.106.** The CLI changes quickly; the flags this plugin relies on (`--prompt-file`, `--verbatim`, `--output-format stream-json`, `--tools`, `--disallowed-tools`, `--sandbox`, `--json-schema`) are checked by the tests only against a fake. `/grok:setup` shows the version you have.
 - **Review packets are capped** at 300 KB, and prompts at 400 KB. Oversized input is rejected with a suggestion to narrow it, never silently truncated.
 - **It costs money.** Every command spends tokens on your Grok plan.
@@ -219,7 +222,7 @@ Found a bug, or have an idea? [Open an issue](https://github.com/amit777/grok-fo
 | `GROK_PLUGIN_STATE_DIR` | `~/.claude/plugins/data/grok-for-claude-code/state` | Where job records live |
 | `GROK_STALL_MS` | `600000` | Silence before a job is *reported* as quiet (never auto-cancelled) |
 | `GROK_DEDUP_WINDOW_MS` | `300000` | Window in which an identical job is treated as a duplicate |
-| `GROK_KILL_GRACE_MS` | `5000` | When a job is stopped, how long its processes get between SIGTERM and SIGKILL |
+| `GROK_KILL_GRACE_MS` | `12000` | When a job is stopped, how long its processes get between SIGTERM and SIGKILL |
 
 grok's own variables, such as `XAI_API_KEY` and `GROK_HOME`, reach it unchanged.
 

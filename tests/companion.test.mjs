@@ -115,10 +115,78 @@ describe('tool access', () => {
     assert.doesNotMatch(companion(['task', '--dry-run', 'x']).stdout, /note:/);
   });
 
+  test('an access flag a command does not take is refused, never ignored', () => {
+    for (const [args, pattern] of [
+      [['task', '--with-tools', 'x'], /task does not take --with-tools/],
+      [['review', '--read-only'], /review does not take --read-only/],
+      [['adversarial-review', '--schema', 's.json'], /adversarial-review does not take --schema/],
+      [['research', '--no-tools', 'q'], /research does not take --no-tools/],
+    ]) {
+      const result = companion([...args, '--dry-run']);
+      assert.equal(result.status, 2, args.join(' '));
+      assert.match(result.stderr, pattern);
+    }
+  });
+
+  test('an --add-dir folder under a temp folder gets its own note', () => {
+    const extra = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-extra-'));
+    const result = companion(['task', '--read-only', '--dry-run', '--add-dir', extra, 'x']);
+    assert.ok(result.stdout.split('\n').filter((l) => /^note: .*leaves writable/.test(l)).length >= 2, result.stdout);
+  });
+
   test('--add-dir with --resume is refused, as grok refuses it', () => {
     const result = companion(['task', '--dry-run', '--resume', 'last', '--add-dir', '/tmp', 'x']);
     assert.equal(result.status, 2);
     assert.match(result.stderr, /--add-dir cannot be combined with --resume/);
+  });
+});
+
+describe('--resume', () => {
+  const SESSION = '01a26700-0000-7000-8000-000000000001'; // fake-grok's session id
+  const finishedTask = (flags) => {
+    const cwd = repoWithChange();
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'grok-state-'));
+    const run = (args) => companion(args, { cwd, env: { GROK_PLUGIN_STATE_DIR: state } });
+    const first = run(['task', ...flags, 'look into it']);
+    assert.equal(first.status, 0, first.stderr);
+    return run;
+  };
+
+  test('"last" is the latest finished task this plugin ran here, not grok --continue', () => {
+    const run = finishedTask([]);
+    const result = run(['task', '--dry-run', '--resume', 'last', 'go on']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(after(result.stdout, '--resume'), SESSION);
+    assert.doesNotMatch(result.stdout, /--continue/);
+  });
+
+  test('"last" with no finished task here is refused', () => {
+    const result = companion(['task', '--dry-run', '--resume', 'last', 'go on']);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /found no finished grok task/);
+  });
+
+  test('a read-only session continues only read-only, as grok keeps its sandbox', () => {
+    const run = finishedTask(['--read-only']);
+    const refused = run(['task', '--dry-run', '--resume', SESSION, 'apply it']);
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /ran in grok's read-only sandbox/);
+    const allowed = run(['task', '--dry-run', '--read-only', '--resume', 'last', 'go on']);
+    assert.equal(allowed.status, 0, allowed.stderr);
+  });
+
+  test('a session that could write cannot be continued read-only', () => {
+    const run = finishedTask([]);
+    const refused = run(['task', '--dry-run', '--read-only', '--resume', 'last', 'go on']);
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /ran without grok's read-only sandbox/);
+  });
+
+  test('a session id this plugin did not start is passed to grok as given', () => {
+    const id = '01a26700-0000-7000-8000-0000000000cc';
+    const result = companion(['task', '--dry-run', '--read-only', '--resume', id, 'go on']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(after(result.stdout, '--resume'), id);
   });
 });
 
@@ -131,6 +199,12 @@ describe('setup', () => {
     assert.match(result.stdout, /read-only sandbox/);
     const env = companion(['doctor'], { env: { GROK_REVIEW_MODEL: 'grok-4.6' } });
     assert.match(env.stdout, /review model.*grok-4\.6 \(from GROK_REVIEW_MODEL\)/);
+  });
+
+  test("doctor fails when grok says it is not signed in, even with cached models", () => {
+    const result = companion(['doctor'], { env: { FAKE_GROK_MODELS: 'You are not authenticated.\nAvailable models:\n  * grok-4.7 (default)\n' } });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /\[FAIL\] \*\*signed in\*\*.*not signed in/);
   });
 
   test('doctor fails when grok lists no models, and says how to sign in', () => {

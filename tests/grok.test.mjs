@@ -62,6 +62,10 @@ describe('buildGrokArgs', () => {
     assert.equal(after(buildGrokArgs({ ...base, resume: id }), '--resume'), id);
   });
 
+  test('refuses --add-dir with a resume, as grok does', () => {
+    assert.throws(() => buildGrokArgs({ ...base, resume: 'last', addDirs: ['/a'] }), /--add-dir cannot be combined with --resume/);
+  });
+
   test('passes model, effort, an inline schema and add-dirs through', () => {
     const schema = '{"type":"object"}';
     const args = buildGrokArgs({ ...base, model: 'grok-4.6', effort: 'xhigh', schema, addDirs: ['/a', '/b'] });

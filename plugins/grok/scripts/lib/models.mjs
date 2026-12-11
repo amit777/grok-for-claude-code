@@ -19,7 +19,7 @@ const MODEL_ID = /^[a-z0-9][a-z0-9._-]*$/i;
  *     * grok-4.7 (default)
  *     - grok-4.7-build-fast
  *
- * @returns {{models: {id: string, isDefault: boolean}[], defaultModel: string|null, signedInWith: string|null}}
+ * @returns {{models: {id: string, isDefault: boolean}[], defaultModel: string|null, signedInWith: string|null, signedOut: boolean}}
  */
 export function parseModelList(text) {
   const models = [];
@@ -43,7 +43,8 @@ export function parseModelList(text) {
     }
   }
   defaultModel ??= models.find((model) => model.isDefault)?.id ?? null;
-  return { models, defaultModel, signedInWith };
+  const signedOut = /not (?:authenticated|logged in|signed in)/i.test(text ?? '');
+  return { models, defaultModel, signedInWith, signedOut };
 }
 
 /** Review kinds: --model, then GROK_REVIEW_MODEL, then grok's default. */

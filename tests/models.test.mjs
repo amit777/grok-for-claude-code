@@ -18,6 +18,11 @@ const LISTING = [
 ].join('\n');
 
 describe('parseModelList', () => {
+  test("grok's own not-signed-in note is read", () => {
+    assert.equal(models.parseModelList('You are not authenticated.\n').signedOut, true);
+    assert.equal(models.parseModelList(LISTING).signedOut, false);
+  });
+
   test('reads the models, the default and the sign-in', () => {
     const parsed = models.parseModelList(LISTING);
     assert.deepEqual(parsed.models.map((m) => m.id), ['grok-4.7', 'grok-4.7-build-fast', 'grok-4.6', 'grok-4.5']);
@@ -38,8 +43,8 @@ describe('parseModelList', () => {
   });
 
   test('empty or missing input lists nothing', () => {
-    assert.deepEqual(models.parseModelList(''), { models: [], defaultModel: null, signedInWith: null });
-    assert.deepEqual(models.parseModelList(undefined), { models: [], defaultModel: null, signedInWith: null });
+    assert.deepEqual(models.parseModelList(''), { models: [], defaultModel: null, signedInWith: null, signedOut: false });
+    assert.deepEqual(models.parseModelList(undefined), { models: [], defaultModel: null, signedInWith: null, signedOut: false });
   });
 });
 

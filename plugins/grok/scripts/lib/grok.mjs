@@ -5,7 +5,7 @@
  * by `--dry-run` without spawning anything or spending tokens.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,6 +73,10 @@ export function buildGrokArgs(options) {
   }
   if (!TOOL_MODES.includes(toolMode)) {
     throw new Error(`unknown tool mode ${toolMode}`);
+  }
+  if (resume && addDirs.length > 0) {
+    // grok refuses it: a resumed session keeps the folders it was created with.
+    throw new UsageError('--add-dir cannot be combined with --resume');
   }
 
   const args = [
@@ -162,15 +166,12 @@ export function grokVersion(binary) {
  * default, and whether it is signed in. Used by the health check. Never throws.
  */
 export function grokModels(binary) {
-  try {
-    const text = execFileSync(binary, ['models'], {
-      encoding: 'utf8',
-      timeout: 30_000,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { ...parseModelList(text), error: null };
-  } catch (error) {
-    const stderr = typeof error?.stderr === 'string' ? error.stderr.trim().split('\n').pop() : '';
-    return { models: [], defaultModel: null, signedInWith: null, error: stderr || error?.message || String(error) };
+  const run = spawnSync(binary, ['models'], { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const stderr = typeof run.stderr === 'string' ? run.stderr.trim() : '';
+  if (run.error || run.status !== 0) {
+    const error = stderr.split('\n').pop() || run.error?.message || `exit code ${run.status ?? run.signal}`;
+    return { models: [], defaultModel: null, signedInWith: null, signedOut: /not (?:authenticated|logged in|signed in)/i.test(stderr), error };
   }
+  // A signed-out grok can still list models it has cached; its own note wins.
+  return { ...parseModelList(`${run.stdout}\n${stderr}`), error: null };
 }

@@ -12,11 +12,24 @@ describe('sandboxSupport', () => {
   });
 
   test('Linux needs kernel 5.13 for Landlock', () => {
-    assert.equal(sandboxSupport({ platform: 'linux', release: '6.8.0-45-generic' }).supported, true);
-    assert.equal(sandboxSupport({ platform: 'linux', release: '5.13.0' }).supported, true);
+    const lsm = ['lockdown', 'capability', 'landlock', 'yama', 'apparmor'];
+    assert.equal(sandboxSupport({ platform: 'linux', release: '6.8.0-45-generic', lsm }).supported, true);
+    assert.equal(sandboxSupport({ platform: 'linux', release: '5.13.0', lsm }).supported, true);
     const old = sandboxSupport({ platform: 'linux', release: '5.10.0-28-amd64' });
     assert.equal(old.supported, false);
-    assert.match(old.detail, /NOT enforced/);
+    assert.match(old.detail, /predates Landlock/);
+  });
+
+  test('a kernel with Landlock switched off cannot enforce it', () => {
+    const off = sandboxSupport({ platform: 'linux', release: '6.6.87-microsoft-standard-WSL2', lsm: ['capability', 'selinux'] });
+    assert.equal(off.supported, false);
+    assert.match(off.detail, /Landlock is not enabled/);
+  });
+
+  test('unreadable security modules on a recent kernel are trusted, and said', () => {
+    const unknown = sandboxSupport({ platform: 'linux', release: '6.8.0', lsm: null });
+    assert.equal(unknown.supported, true);
+    assert.match(unknown.detail, /cannot read the active security modules/);
   });
 
   test('an unreadable kernel version or another platform is unknown, not a pass', () => {

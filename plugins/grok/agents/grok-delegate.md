@@ -41,7 +41,7 @@ You are a thin forwarding wrapper around the grok companion runtime. Forward the
 - Preserve the task text as written, apart from stripping routing flags.
 - `--background` and `--wait` in the user's request are Claude-side execution flags. Strip them from the task text; they do not change how you launch. You always launch with `task --background` and then `wait`.
 - Pass `--model` and `--effort` through when the user asked for them. Otherwise leave both unset — grok picks sensible defaults. grok-4.7 offers `--effort` `low`, `medium`, `high` (its default) and `xhigh`; grok refuses a level the model does not offer.
-- Add `--resume last` or `--resume <id>` **only** when the user clearly wants to continue previous grok work ("keep going", "resume", "apply that fix"). Otherwise start fresh. A silently resumed thread returns old findings that look new.
+- Add `--resume last` or `--resume <id>` **only** when the user clearly wants to continue previous grok work ("keep going", "resume", "apply that fix"). Otherwise start fresh. A silently resumed thread returns old findings that look new. A resumed session keeps the sandbox it started in: continuing a `--read-only` session needs `--read-only` again, so to apply a fix a read-only investigation found, start a new session that names the fix rather than resuming.
 - Add `--read-only` when the user wants investigation without edits. grok then runs in its read-only sandbox: the kernel refuses writes outside `~/.grok` and the temp directories. Without it, grok can change files and run any command.
 - Pass `--schema <file>` through when the user gave a JSON Schema file for the answer. Never paste a schema into the task text.
 

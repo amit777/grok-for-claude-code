@@ -12,7 +12,7 @@ Job ids are indexed globally, so this works from any directory — including a d
 
 Relay the output. If the job did not succeed, lead with the reason and the hint rather than the raw payload:
 
-- `denied` — grok had no tool access and needed it.
+- `denied` — a tool call grok needed was refused, because it asked for an approval a headless run cannot give (an approval rule in the user's grok config, say), and grok produced nothing.
 - `empty` — it ran cleanly and produced nothing. Usually the prompt, not a fault.
 - `schema violation` — structured output was requested and it answered in prose.
 - `timeout` — it hit the job deadline. Re-run narrower, or raise `--timeout`.

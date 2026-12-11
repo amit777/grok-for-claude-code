@@ -96,7 +96,9 @@ export const DEFAULT_WAIT_MS = 150_000;
 export const DEFAULT_STALL_MS = Number(process.env.GROK_STALL_MS ?? 600_000);
 export const DEFAULT_DEDUP_WINDOW_MS = Number(process.env.GROK_DEDUP_WINDOW_MS ?? 300_000);
 /** Between SIGTERM and SIGKILL when a job is stopped. */
-export const KILL_GRACE_MS = positive(process.env.GROK_KILL_GRACE_MS, 5000);
+// grok asks a harness to wait more than 10 s after SIGTERM: stopping its
+// background work can hold its exit that long.
+export const KILL_GRACE_MS = positive(process.env.GROK_KILL_GRACE_MS, 12_000);
 /**
  * How long a job may sit in "starting" without a monitor before its launch
  * counts as abandoned. A monitor takes its job over within a second of being
@@ -594,6 +596,7 @@ export async function executeJob(repoKey, jobId) {
     stdout: attempt.stdout,
     stderr: attempt.stderr,
     schemaRequested: record.schemaRequested,
+    sandboxRequired: record.toolMode === 'read-only',
   });
   // The model grok reported starting with, which names its default too.
   const modelUsed = outcome.model ?? record.model ?? 'grok-default';
@@ -1012,6 +1015,7 @@ function settledFromLogs(record) {
     stdout: readFileSafe(paths.stdout),
     stderr: readFileSafe(paths.stderr),
     schemaRequested: record.schemaRequested,
+    sandboxRequired: record.toolMode === 'read-only',
   });
   return (current) => ({
     status: outcome.status,

@@ -74,6 +74,16 @@ describe('parseGrokOutput', () => {
     assert.equal(parsed.response, 'Done before the call.');
   });
 
+  test("a retried model call's held text is not part of the answer", () => {
+    const stdout = stream(
+      say('Here is the review: {trunc'),
+      line({ type: 'retry', subtype: 'starting', attempt: 1, is_resume: false }),
+      say('The real review.'),
+      result({ result: 'Here is the review: {truncThe real review.' }),
+    );
+    assert.equal(parseGrokOutput(stdout).result.response, 'The real review.');
+  });
+
   test('keeps the session id and model even without a result line', () => {
     const parsed = parseGrokOutput(stream(say('partial')));
     assert.equal(parsed.result, null);
@@ -219,9 +229,25 @@ describe('classifyOutcome — warnings', () => {
     assert.match(outcome.warnings[0], /2 result lines/);
   });
 
-  test('a sandbox grok could not apply is reported loudly', () => {
-    const outcome = classifyOutcome({ exitCode: 0, stdout: TOOL_RUN, stderr: 'warning: sandbox could not be applied: Landlock is not supported by this kernel\n' });
+  const UNSANDBOXED = 'warning: sandbox could not be applied: Landlock is not supported by this kernel\n';
+
+  test('a read-only run that grok ran without its sandbox fails, whatever it answered', () => {
+    const outcome = classifyOutcome({ exitCode: 0, stdout: TOOL_RUN, stderr: UNSANDBOXED, sandboxRequired: true });
+    assert.equal(outcome.status, STATUS.FAILED);
+    assert.match(outcome.reason, /read-only sandbox was NOT enforced \(Landlock is not supported/);
+    assert.equal(outcome.result.response, '`note.txt` contains: secret-content-42');
+  });
+
+  test("a sandbox from the user's own config that grok could not apply is a warning", () => {
+    const outcome = classifyOutcome({ exitCode: 0, stdout: TOOL_RUN, stderr: UNSANDBOXED });
     assert.equal(outcome.status, STATUS.SUCCEEDED);
     assert.ok(outcome.warnings.some((warning) => /NOT enforced \(Landlock is not supported/.test(warning)));
+  });
+
+  test('a run that wrote nothing after its last tool call says its response is the narration', () => {
+    const stdout = stream(say("I'll check the file."), toolCall('started'), toolCall('completed'), result({ result: "I'll check the file." }));
+    const outcome = classifyOutcome({ exitCode: 0, stdout });
+    assert.ok(outcome.warnings.some((warning) => /nothing after its last tool call/.test(warning)));
+    assert.deepEqual(classifyOutcome({ exitCode: 0, stdout: TOOL_RUN }).warnings, []);
   });
 });

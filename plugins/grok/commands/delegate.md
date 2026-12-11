@@ -21,7 +21,7 @@ Rules:
 
 - The subagent launches the job once with `task --background`, then waits for it with short `wait` calls (each returns within 150 seconds, under the roughly 180 seconds after which Claude Code moves a Bash call to the background) and returns the final output. Return that output verbatim — do not paraphrase, summarize, or add commentary around it.
 - Do not ask the subagent to inspect files, poll for status, fetch results, or do follow-up work.
-- Never add `--resume` unless the user explicitly asked to continue previous grok work. A fresh session is the default precisely so that a stale thread cannot return old findings as if they were new.
+- Never add `--resume` unless the user explicitly asked to continue previous grok work. A fresh session is the default precisely so that a stale thread cannot return old findings as if they were new. A resumed session keeps the sandbox it started with: grok refuses `--read-only` on a session that started without it.
 - Without `--read-only` or `--no-tools`, grok can change files in the repository and run any command: every tool call is approved, as a headless run cannot ask. Add `--read-only` for investigations and second opinions; grok then runs in its read-only sandbox, where the kernel refuses writes outside `~/.grok` and the temp directories.
 - If the user did not say what to delegate, ask before dispatching.
 - If the output says grok is missing or unauthenticated, stop and tell the user to run `/grok:setup`.

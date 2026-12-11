@@ -332,15 +332,81 @@ function schemaText(schemaPath) {
 const REVIEW_KINDS = new Set(['review', 'adversarial-review']);
 
 /**
+ * Access flags each kind does not take. Ignoring one silently would be worst
+ * for `--with-tools` on a task: it means the read-only sandbox on a review, and
+ * a task without --read-only can write.
+ */
+const FOREIGN_FLAGS = {
+  task: { 'with-tools': 'task has tools by default; pass --read-only for the read-only sandbox, or --no-tools for none' },
+  review: {
+    'read-only': 'reviews run with no tools; --with-tools gives them the read-only sandbox',
+    'no-tools': 'reviews already run with no tools',
+    schema: 'reviews use their own schema; --schema is for task',
+  },
+  research: {
+    'with-tools': 'research always runs in the read-only sandbox',
+    'read-only': 'research always runs in the read-only sandbox',
+    'no-tools': 'research needs tools to search; ask a task with --no-tools instead',
+    schema: '--schema is for task',
+  },
+};
+FOREIGN_FLAGS['adversarial-review'] = FOREIGN_FLAGS.review;
+
+function refuseForeignFlags(kind, flags) {
+  for (const [flag, hint] of Object.entries(FOREIGN_FLAGS[kind] ?? {})) {
+    if (flags[flag] !== undefined) throw new UsageError(`${kind} does not take --${flag}`, hint);
+  }
+}
+
+/**
+ * The session to resume. "last" is the latest finished grok task this plugin ran
+ * in this repository, never grok's own --continue, which picks grok's most recent
+ * session here: possibly a review job, or one you had open yourself.
+ *
+ * grok keeps a resumed session in the sandbox it started with, so a session this
+ * plugin ran is checked first: an access level the session cannot have is
+ * refused here, instead of failing in grok or running with less access than the
+ * result would claim.
+ */
+function resolveResume(value, toolMode, ctx) {
+  if (!value) return null;
+  const finished = listJobs({ repoKey: ctx.repoKey }).filter((job) => job.conversationId && isTerminal(job.status));
+  const earlier = value === 'last' ? finished.find((job) => job.kind === 'task') : finished.find((job) => job.conversationId === value);
+  if (!earlier) {
+    if (value === 'last') {
+      throw new UsageError('--resume last found no finished grok task in this repository', 'pass the session id that a result ends with');
+    }
+    return value; // a session from elsewhere: grok decides
+  }
+  const sandboxed = earlier.toolMode === 'read-only';
+  if (sandboxed && toolMode !== 'read-only') {
+    throw new UsageError(
+      `session ${earlier.conversationId} ran in grok's read-only sandbox, and grok keeps a resumed session in it`,
+      'add --read-only to continue it read-only, or drop --resume to start a session that can change files',
+    );
+  }
+  if (!sandboxed && toolMode === 'read-only') {
+    throw new UsageError(
+      `session ${earlier.conversationId} ran without grok's read-only sandbox, and grok will not add it to a resumed session`,
+      'drop --read-only to continue it, or drop --resume to start a read-only session',
+    );
+  }
+  return earlier.conversationId;
+}
+
+/**
  * The read-only sandbox leaves ~/.grok and the temp directories writable, so it
  * does not protect a repository that lives in one of them. Say so up front
  * rather than let a read-only run look safer than it is.
  */
-function sandboxNotes(toolMode, ctx) {
+function sandboxNotes(toolMode, ctx, addDirs = []) {
   if (toolMode !== 'read-only') return [];
-  const dir = ctx.repoRoot ?? ctx.cwd;
-  const root = writableUnderReadOnly(dir);
-  return root ? [`${dir} is under ${root}, which grok's read-only sandbox leaves writable: this run can write there`] : [];
+  const notes = [];
+  for (const dir of [ctx.repoRoot ?? ctx.cwd, ...addDirs]) {
+    const root = writableUnderReadOnly(dir);
+    if (root) notes.push(`${dir} is under ${root}, which grok's read-only sandbox leaves writable: this run can write there`);
+  }
+  return notes;
 }
 
 /** Choose the model for a run: grok's default unless one is asked for. */
@@ -351,11 +417,25 @@ function selectModel(kind, flags) {
 
 async function runKind(kind, flags, positionals) {
   const ctx = context();
+  refuseForeignFlags(kind, flags);
   const request = await buildRequest(kind, flags, positionals, ctx);
+  const resume = resolveResume(flags.resume ?? null, request.toolMode, ctx);
+  const addDirs = [...(flags['add-dir'] ?? [])].map((dir) => path.resolve(ctx.cwd, dir));
 
   const background = Boolean(flags.background);
   const timeoutMs = flags.timeout ? parseDuration(flags.timeout) : DEFAULT_TIMEOUT_MS;
   const selection = selectModel(kind, flags);
+
+  // Fail closed where the read-only sandbox is known not to work: grok would
+  // warn and run every tool call unsandboxed and approved. A dry run says so
+  // instead, and still shows the command.
+  const support = request.toolMode === 'read-only' ? sandboxSupport() : null;
+  if (support?.supported === false && !flags['dry-run']) {
+    throw new UsageError(
+      `${kind}${kind === 'task' ? ' --read-only' : ''} needs grok's read-only sandbox, which this machine cannot enforce: ${support.detail}`,
+      kind === 'task' ? 'pass --no-tools with a self-contained prompt, or run it where Landlock is available' : 'run it where Landlock is available (Linux 5.13 or later)',
+    );
+  }
 
   const spec = {
     repoRoot: ctx.repoRoot,
@@ -367,12 +447,15 @@ async function runKind(kind, flags, positionals) {
     model: selection.model,
     modelSource: selection.source,
     effort: selection.effort,
-    resume: flags.resume ?? null,
+    resume,
     schemaPath: request.schemaPath,
     schema: schemaText(request.schemaPath),
-    addDirs: [...(flags['add-dir'] ?? [])],
+    addDirs,
     timeoutMs,
-    notes: sandboxNotes(request.toolMode, ctx),
+    notes: [
+      ...(support?.supported === false ? [`this machine cannot enforce grok's read-only sandbox (${support.detail}); without --dry-run this is refused`] : []),
+      ...sandboxNotes(request.toolMode, ctx, addDirs),
+    ],
   };
 
   if (flags['dry-run']) {
@@ -690,9 +773,10 @@ function doctor() {
     const listing = grokModels(binary);
     checks.push({
       name: 'signed in',
-      ok: listing.models.length > 0,
-      detail:
-        listing.models.length > 0
+      ok: listing.models.length > 0 && !listing.signedOut,
+      detail: listing.signedOut
+        ? 'grok says it is not signed in. Run `grok login`, or set XAI_API_KEY'
+        : listing.models.length > 0
           ? `${listing.signedInWith ? `with ${listing.signedInWith}; ` : ''}${listing.models.length} models (default ${listing.defaultModel ?? listing.models[0].id})`
           : `no models listed${listing.error ? ` (${listing.error})` : ''}. Run \`grok login\`, or set XAI_API_KEY`,
     });

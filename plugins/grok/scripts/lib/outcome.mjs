@@ -88,6 +88,12 @@ export function parseGrokOutput(text) {
           tail = [];
         }
         break;
+      case 'retry':
+        // The model call is sent again because its reply failed or was thrown
+        // away; grok writes the text it held of that reply first. The retried
+        // call writes the reply again, so the held text is not the answer.
+        tail = [];
+        break;
       case 'assistant':
         tail.push(messageText(event.message));
         break;
@@ -100,7 +106,12 @@ export function parseGrokOutput(text) {
     }
   }
 
-  if (raw) out.result = normalizeResult(raw, { tail: tail.join(''), sessionId: out.sessionId, model: out.model });
+  if (raw) {
+    out.result = normalizeResult(raw, { tail: tail.join(''), sessionId: out.sessionId, model: out.model });
+    // Nothing followed the last tool call, so the response is grok's joined
+    // text: the narration around its tool calls, not an answer written after them.
+    out.answerAfterTools = out.toolCalls === 0 || tail.join('').trim() !== '';
+  }
   return out;
 }
 
@@ -178,6 +189,7 @@ export function deniedPermissionName(stderrText) {
  * @param {string} [input.stdout]      raw stdout (stream-json NDJSON)
  * @param {string} [input.stderr]      raw stderr, kept separate to avoid tearing
  * @param {boolean} [input.schemaRequested] a --json-schema was passed
+ * @param {boolean} [input.sandboxRequired] the run was promised grok's read-only sandbox
  * @returns {{status: string, reason: string, hint: string|null, warnings: string[], result: object|null, sessionId: string|null, model: string|null}}
  */
 export function classifyOutcome(input = {}) {
@@ -189,9 +201,10 @@ export function classifyOutcome(input = {}) {
     stdout = '',
     stderr = '',
     schemaRequested = false,
+    sandboxRequired = false,
   } = input;
 
-  const { result, resultCount, malformedLines, sessionId, model } = parseGrokOutput(stdout);
+  const { result, resultCount, malformedLines, sessionId, model, answerAfterTools } = parseGrokOutput(stdout);
   const warnings = [];
   if (resultCount > 1) {
     warnings.push(`stdout contained ${resultCount} result lines; used the last one`);
@@ -199,9 +212,13 @@ export function classifyOutcome(input = {}) {
   if (malformedLines > 0) {
     warnings.push(`${malformedLines} unparseable JSON line(s) in stdout`);
   }
+  if (result && answerAfterTools === false && hasTextContent(result)) {
+    warnings.push("grok wrote nothing after its last tool call; the response is all of its text, including what it wrote between tool calls");
+  }
   const unsandboxed = sandboxNotApplied(stderr);
-  if (unsandboxed) {
-    warnings.push(`grok's sandbox was NOT enforced (${unsandboxed}): this run could have written files`);
+  if (unsandboxed && !sandboxRequired) {
+    // A sandbox from the user's own grok config, not one this plugin promised.
+    warnings.push(`grok's sandbox was NOT enforced (${unsandboxed})`);
   }
 
   const done = (status, reason, hint = null) => ({ status, reason, hint, warnings, result, sessionId, model });
@@ -248,7 +265,17 @@ export function classifyOutcome(input = {}) {
     return done(STATUS.FAILED, `grok reported ${result.subtype ?? 'an error'}`, result.errors.map(String).join(' | ') || tailOf(stderr));
   }
 
-  // 7. A tool call was refused for want of approval. Partial output still
+  // 7. The run was promised the read-only sandbox and grok ran without it. The
+  //    output stays readable, but the run did not keep its promise.
+  if (unsandboxed && sandboxRequired) {
+    return done(
+      STATUS.FAILED,
+      `grok's read-only sandbox was NOT enforced (${unsandboxed}): this run could have written files`,
+      'check what changed in the repository; /grok:setup says whether this machine can enforce the sandbox',
+    );
+  }
+
+  // 8. A tool call was refused for want of approval. Partial output still
   //    counts: the run is incomplete even though it produced text.
   const permission = deniedPermissionName(stderr);
   if (permission) {
@@ -259,7 +286,7 @@ export function classifyOutcome(input = {}) {
       : done(STATUS.DENIED, 'a tool call was refused for want of approval and nothing was produced', hint);
   }
 
-  // 8. Structured output was requested but not produced.
+  // 9. Structured output was requested but not produced.
   if (schemaRequested && !hasStructuredContent(result)) {
     return done(
       STATUS.SCHEMA_VIOLATION,
@@ -268,7 +295,7 @@ export function classifyOutcome(input = {}) {
     );
   }
 
-  // 9. Content validity.
+  // 10. Content validity.
   if (!hasTextContent(result) && !hasStructuredContent(result)) {
     return done(STATUS.EMPTY, 'grok returned an empty response', 'the prompt produced no output');
   }

@@ -8,7 +8,7 @@ allowed-tools: Bash(node:*)
 node "${CLAUDE_PLUGIN_ROOT}/scripts/grok-companion.mjs" cancel $ARGUMENTS
 ```
 
-Cancellation writes a durable request first, then signals the job's monitor. grok runs under a supervisor that leads its process group, and the supervisor stops the whole group: SIGTERM, then SIGKILL after the grace period (5 seconds unless `GROK_KILL_GRACE_MS` sets another) to anything still in the group, including children that outlived grok itself. The monitor records the job as cancelled only after that.
+Cancellation writes a durable request first, then signals the job's monitor. grok runs under a supervisor that leads its process group, and the supervisor stops the whole group: SIGTERM, then SIGKILL after the grace period (12 seconds unless `GROK_KILL_GRACE_MS` sets another) to anything still in the group, including children that outlived grok itself. The monitor records the job as cancelled only after that.
 
 Nothing is signalled that could be another process. The monitor's one signal goes to the supervisor, its own child, whose pid cannot be reused before the monitor has reaped it. The supervisor signals the group it leads, and while it stops grok it stays alive until nothing else is left in that group (or goes down with it under the final SIGKILL), so the group cannot be anybody else's.
 
